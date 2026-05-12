@@ -9,7 +9,7 @@ import Contact from "./pages/Contact";
 
 function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename="/DelinqAI">
       <Routes>
         <Route path="/" element={<Layout />}>
           <Route index element={<Dashboard />} />
