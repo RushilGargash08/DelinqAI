@@ -17,7 +17,15 @@ export default function CustomerDetail() {
       try {
         const response = await fetch(buildApiUrl(`/customers/${id}`));
         if (!response.ok) throw new Error("Not found");
-        const json = await response.json();
+        let json = await response.json();
+        
+        // If we are on static hosting, the API might return the entire list
+        if (Array.isArray(json.customers)) {
+          const found = json.customers.find(c => c.customer_id === id);
+          if (!found) throw new Error("Customer not found in static data");
+          // Re-map to the format the component expects
+          json = { profile: found, prediction: found };
+        }
         
         const profile = json.profile || {};
         const prediction = json.prediction || {};
