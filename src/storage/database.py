@@ -10,6 +10,10 @@ DEFAULT_DB_PATH = os.environ.get(
     os.path.join(BASE_DIR, "data", "db", "delinq.sqlite3"),
 )
 
+# Fallback paths for auto-sync
+CSV_PROFILES_PATH = os.path.join(BASE_DIR, "data", "processed", "final_cleaned.csv")
+CSV_PREDICTIONS_PATH = os.path.join(BASE_DIR, "data", "output", "customer_risk_predictions.csv")
+
 PROFILE_COLUMNS = [
     "customer_id",
     "age",
@@ -252,6 +256,27 @@ def init_database(db_path=None):
         connection.commit()
 
 
+def check_and_sync_from_csv(db_path=None):
+    """
+    Checks if tables are empty and syncs from CSV sources if available.
+    """
+    db_path = get_database_path(db_path)
+    
+    with get_connection(db_path) as conn:
+        profile_count = conn.execute("SELECT count(*) FROM customer_profiles").fetchone()[0]
+        prediction_count = conn.execute("SELECT count(*) FROM customer_predictions").fetchone()[0]
+        
+    if profile_count == 0 and os.path.exists(CSV_PROFILES_PATH):
+        print(f"Initializing customer_profiles from {CSV_PROFILES_PATH}")
+        profiles_df = pd.read_csv(CSV_PROFILES_PATH)
+        save_customer_profiles(profiles_df, db_path=db_path)
+        
+    if prediction_count == 0 and os.path.exists(CSV_PREDICTIONS_PATH):
+        print(f"Initializing customer_predictions from {CSV_PREDICTIONS_PATH}")
+        predictions_df = pd.read_csv(CSV_PREDICTIONS_PATH)
+        save_customer_predictions(predictions_df, db_path=db_path)
+
+
 def _ensure_prediction_columns(connection):
     existing_columns = {
         row[1] for row in connection.execute("PRAGMA table_info(customer_predictions)").fetchall()
@@ -317,12 +342,14 @@ def append_intervention_event(event, db_path=None):
 
 def load_customer_profiles(db_path=None):
     init_database(db_path)
+    check_and_sync_from_csv(db_path)
     with get_connection(db_path) as connection:
         return pd.read_sql_query("SELECT * FROM customer_profiles", connection)
 
 
 def load_customer_predictions(db_path=None):
     init_database(db_path)
+    check_and_sync_from_csv(db_path)
     with get_connection(db_path) as connection:
         return pd.read_sql_query(
             "SELECT customer_id, risk_score, xgb_risk_score, sequence_risk_score, score_source, risk_prediction, risk_band, "

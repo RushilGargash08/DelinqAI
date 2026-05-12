@@ -44,27 +44,32 @@ export default function Dashboard() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [toast, setToast] = useState(null);
 
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        const [statsRes, risksRes, insightsRes] = await Promise.all([
-          fetch(buildApiUrl('/portfolio-summary')),
-          fetch(buildApiUrl('/analytics/top-risks?limit=6')),
-          fetch(buildApiUrl('/analytics/insights'))
-        ]);
+  const fetchDashboardData = async () => {
+    setLoading(true);
+    try {
+      const [statsRes, risksRes, insightsRes] = await Promise.all([
+        fetch(buildApiUrl('/portfolio-summary')),
+        fetch(buildApiUrl('/analytics/top-risks?limit=6')),
+        fetch(buildApiUrl('/analytics/insights'))
+      ]);
 
-        const statsData = await statsRes.json();
-        const risksData = await risksRes.json();
-        const insightsData = await insightsRes.json();
+      if (!statsRes.ok || !risksRes.ok || !insightsRes.ok) {
+        throw new Error("API Connection Error");
+      }
 
-        setStats({
-          totalCustomers: (statsData.total_customers || 0).toLocaleString(),
-          atRisk: (statsData.at_risk_customers || 0).toLocaleString(),
-          avgRisk: Math.round((statsData.average_risk_score || 0) * 100)
-        });
+      const statsData = await statsRes.json();
+      const risksData = await risksRes.json();
+      const insightsData = await insightsRes.json();
 
-        setInsights(insightsData);
+      setStats({
+        totalCustomers: (statsData.total_customers || 0).toLocaleString(),
+        atRisk: (statsData.at_risk_customers || 0).toLocaleString(),
+        avgRisk: Math.round((statsData.average_risk_score || 0) * 100)
+      });
 
+      setInsights(insightsData);
+
+      if (risksData.customers) {
         setTopRisks(risksData.customers.map(c => {
           let drivers = c.top_reason_codes || "Multi-factor risk";
           if (typeof drivers === 'string') drivers = drivers.split(',')[0];
@@ -80,14 +85,37 @@ export default function Dashboard() {
             action: "Review Profile"
           };
         }));
-      } catch (err) {
-        console.error("Dashboard fetch failed:", err);
-      } finally {
-        setLoading(false);
       }
-    };
+    } catch (err) {
+      console.error("Dashboard fetch failed:", err);
+      setToast({ message: "Risk API unreachable. Please ensure the backend is running.", type: 'error' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
     fetchDashboardData();
   }, []);
+
+  const handleRetrain = async () => {
+    setIsAnalyzing(true);
+    try {
+      const res = await fetch(buildApiUrl('/retrain'), { method: 'POST' });
+      const data = await res.json();
+      
+      if (res.ok) {
+        setToast({ message: data.message || "Analysis complete", type: 'success' });
+        await fetchDashboardData();
+      } else {
+        throw new Error(data.detail || "Analysis failed");
+      }
+    } catch (err) {
+      setToast({ message: `Analysis failed: ${err.message}`, type: 'error' });
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -110,13 +138,7 @@ export default function Dashboard() {
             Export Report
           </button>
           <button
-            onClick={() => {
-              setIsAnalyzing(true);
-              setTimeout(() => {
-                setIsAnalyzing(false);
-                setToast({ message: "AI Risk Intelligence Retrained Successfully", type: 'success' });
-              }, 2500);
-            }}
+            onClick={handleRetrain}
             disabled={isAnalyzing}
             className={`px-5 py-2.5 rounded-xl transition-all text-sm font-bold tracking-tight shadow-[0_0_20px_rgba(6,182,212,0.2)] flex items-center gap-2 ${isAnalyzing
                 ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-white/5'

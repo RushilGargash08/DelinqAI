@@ -627,6 +627,16 @@ def get_dynamic_insights():
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@app.post("/retrain")
+def retrain_model():
+    try:
+        # Re-run inference and sync to DB
+        run_batch_inference(input_path=INPUT_PATH)
+        return {"status": "success", "message": "AI Risk Intelligence retraining completed successfully."}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
 @app.get("/portfolio-summary", response_model=PortfolioSummaryResponse)
 def portfolio_summary():
     try:
@@ -634,10 +644,19 @@ def portfolio_summary():
         scored_df = _load_customer_predictions()
         if scored_df.empty:
             # Fallback to scoring if empty (first run)
+            print("Predictions table empty, running batch inference fallback...")
             scored_df = run_batch_inference(input_path=INPUT_PATH)
             
         summary = build_portfolio_summary(scored_df)
+        
+        # Ensure we return at least 0 for counts if error
+        return {
+            "total_customers": summary.get("total_customers", 0),
+            "at_risk_customers": summary.get("at_risk_customers", 0),
+            "average_risk_score": summary.get("average_risk_score", 0),
+            "risk_band_counts": summary.get("risk_band_counts", {}),
+            "intervention_counts": summary.get("intervention_counts", {})
+        }
     except Exception as exc:
+        print(f"Error in portfolio_summary: {exc}")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-    return summary
